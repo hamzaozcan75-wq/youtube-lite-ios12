@@ -1,13 +1,18 @@
 # YouTube Lite — iOS 12+ (iPad)
 
-iPad için hazırlanmış hafif bir YouTube oynatıcısı. Oynatma **tamamen yereldir**:
-uygulama, girilen YouTube bağlantısını `YouTubeStreamService` ile çözer ve
-görüntü + ses akışlarını `YouTubeNativePlayerViewController` (AVPlayer) ile
-oynatır. Ağır bir video motoru (VLC/FFmpeg) gömülmez.
+iPad için hazırlanmış hafif bir YouTube uygulaması:
 
-> Eski `WKWebView` tabanlı web oynatıcı **kaldırılmıştır**. iOS 12'de YouTube'un
-> tarayıcı oynatıcısı güvenilir olmadığı için uygulama artık bağlantıyla
-> çalışan bir başlatıcı + sağlam yerel oynatıcıdır.
+- **Gezinme ve oturum:** YouTube'un mobil sitesi (`m.youtube.com`) `WKWebView`
+  içinde açılır. Arama, ana sayfa, abonelikler ve **Google hesabıyla oturum
+  açma** bu ekrandadır. Çerezler kalıcıdır; uygulama kapanıp açılsa da oturum
+  korunur.
+- **Oynatma:** Bir video sayfası açıldığı anda video kimliği yakalanır, akışlar
+  `YouTubeStreamService` ile çözülür ve video **yerel `AVPlayer`** oynatıcısında
+  açılır. Web oynatıcı kullanılmaz; iOS 12'deki siyah ekran sorunu yaşanmaz.
+- **Ses dili:** Yerel oynatıcıdaki **Ses** menüsünden tüm dublaj dilleri
+  seçilebilir; seçim, konum korunarak anında uygulanır.
+
+Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık yoktur.
 
 - Paket kimliği: `com.hamzaozcan.youtubelite`
 - Sürüm: `1.0 (1)`
@@ -16,23 +21,35 @@ oynatır. Ağır bir video motoru (VLC/FFmpeg) gömülmez.
 
 ## Özellikler
 
-- YouTube bağlantısı veya 11 karakterlik video kimliği ile oynatma
-  (`youtu.be/...`, `watch?v=...`, `shorts/...`, `embed/...`, `live/...`).
-- Panodan tek dokunuşla yapıştırma ve son oynatılan videoyu hatırlama.
-- 720p H.264 (itag 136) öncelikli video akışı; eski cihazlar için daha düşük
-  çözünürlüklere otomatik geri düşme.
-- **Ses dili seçimi**: oynatıcı içindeki **Ses** menüsü tüm dublaj parçalarını
-  listeler; seçim oynatma konumu korunarak anında uygulanır.
+- YouTube mobil sitesinde gezinme: arama, ana sayfa, abonelikler, geçmiş.
+- Google hesabıyla oturum açma; oturum çerezleri cihazda saklanır.
+- Video sayfası (`/watch`, `/shorts`, `/embed`, `/live`) algılanınca otomatik
+  yerel oynatıcı; web oynatıcı devre dışı.
+- **Ses dili seçimi**: oynatıcıdaki **Ses** menüsü tüm dublaj parçalarını
+  listeler; seçim oynatma konumu korunarak uygulanır.
 - Görüntü sessiz video akışından, seçilen dil ayrı ses akışından oynar; iki saat
   düzenli olarak hizalanır (drift düzeltmesi).
-- Oynat/duraklat, ileri-geri sarma, süre göstergesi ve tam ekran oynatıcı.
-- PiP (Picture in Picture) ve AirPlay desteği.
-- Arka planda ses devamı (`UIBackgroundModes = audio`); arka planda görüntü
-  durur, ses devam eder, öne gelince iki akış yeniden hizalanır.
+- Oynat/duraklat, ileri-geri sarma, süre göstergesi, tam ekran.
+- PiP (Picture in Picture) ve AirPlay.
+- Arka planda ses devamı (`UIBackgroundModes = audio`).
 - Telefon görüşmesi, Siri ve kulaklık çıkarılmasında otomatik duraklatma.
-- Koyu tema, Türkçe arayüz, anlaşılır hata mesajları:
-  - video akışı yüklenemezse açık hata,
-  - ses akışı yüklenemezse video **sessiz de olsa oynamaya devam eder**.
+- Araç çubuğu: geri / ileri / ana sayfa / yenile / **panodaki bağlantıyı aç** /
+  paylaş.
+- Son ziyaret edilen YouTube sayfasını hatırlama (izleme sayfaları hariç).
+- Video akışı yüklenemezse açık hata; ses akışı yüklenemezse video **sessiz de
+  olsa oynamaya devam eder**.
+- Koyu tema, Türkçe arayüz.
+
+## Nasıl çalışır?
+
+1. Uygulama `m.youtube.com` ana sayfasını yükler.
+2. Kullanıcı arar / gezinir / isterse oturum açar.
+3. Bir videoya dokunulduğunda YouTube SPA adresi değiştirir; enjekte edilen
+   köprü (`yt-navigate-finish` + URL kontrolü) video kimliğini yakalar.
+4. `YouTubeStreamService` InnerTube üzerinden video + ses akışlarını alır.
+5. `YouTubeNativePlayerViewController` görüntüyü sessiz video akışından, sesi
+   seçilen dilden çalar. Kapatınca tarayıcı sonuç sayfasına döner.
+6. Doğrudan bağlantı için araç çubuğundaki **Yapıştır** düğmesi kullanılabilir.
 
 ## Proje yapısı
 
@@ -40,9 +57,10 @@ oynatır. Ağır bir video motoru (VLC/FFmpeg) gömülmez.
 .
 ├─ project.yml              # XcodeGen tanımı (tek hedef: YouTubeLite, iOS 12)
 ├─ Podfile                  # Bağımlılık yok (pod install uyumluluğu için)
+├─ .github/workflows/       # GitHub Actions: imzasız IPA derleme
 ├─ YouTubeLite/             # Hedef kaynakları
 │  ├─ AppDelegate.swift                  # Giriş, pencere, ses oturumu
-│  ├─ YouTubePlayerViewController.swift  # Bağlantı girme / yapıştırma ekranı
+│  ├─ YouTubePlayerViewController.swift  # YouTube tarayıcısı + video yakalama
 │  ├─ Info.plist                         # iOS 12 + iPad yapılandırması
 │  ├─ LaunchScreen.storyboard
 │  └─ Assets.xcassets/AppIcon.appiconset
@@ -52,9 +70,6 @@ oynatır. Ağır bir video motoru (VLC/FFmpeg) gömülmez.
 │  └─ YouTubeNativePlayerViewController.swift # İki akışlı AVPlayer
 └─ docs/YouTubeLite-README.md
 ```
-
-`YouTubeLite` hedefi bu üç dosyayı IPTV Lite ile ortak kullanır; ayrı kopya
-tutulmaz. Böylece YouTube tarafındaki düzeltmeler iki uygulamada aynı kalır.
 
 ## Derleme (macOS)
 
@@ -81,7 +96,7 @@ xcodebuild \
   -scheme YouTubeLite \
   -configuration Release \
   -sdk iphoneos \
-  -derivedDataPath build-youtube \
+  -derivedDataPath build \
   ARCHS=arm64 \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
@@ -93,49 +108,53 @@ IPA'yı Sideloadly ile kurabilirsiniz.
 
 ### GitHub Actions ile derleme
 
-`.github/workflows/build-unsigned-ipa.yml` iş akışı, macOS runner üzerinde XcodeGen ile
-projeyi üretip `xcodebuild` (imzasız) ile derler ve `YouTubeLite-unsigned-ipa`
-artefaktını yükler. Actions sekmesinden **Run workflow** ile veya `main` dalına push ile
-tetiklenir. (Public depolarda GitHub Actions ücretsizdir; private depolarda macOS
-dakikaları kotaya tabidir.)
+`.github/workflows/build-unsigned-ipa.yml` iş akışı, macOS runner üzerinde
+XcodeGen ile projeyi üretip `xcodebuild` (imzasız) ile derler ve
+`YouTubeLite-unsigned-ipa` artefaktını yükler. Actions sekmesinden **Run
+workflow** ile veya `main` dalına push ile tetiklenir. (Public depolarda GitHub
+Actions ücretsizdir; private depolarda macOS dakikaları kotaya tabidir.)
+
+## Oturum açma hakkında
+
+Google, gömülü tarayıcılarda (WKWebView) oturum açmayı zaman zaman
+"Bu tarayıcı veya uygulama güvenli olmayabilir" diyerek engelleyebilir. Uygulama
+Safari gibi görünen bir kullanıcı aracısı ve kalıcı çerez deposu kullanır; buna
+rağmen Google tarafından engellenirse:
+
+1. Video bağlantısını YouTube uygulamasından/Safari'den **kopyalayın**,
+2. uygulamadaki **Yapıştır** düğmesine basın.
+
+Oynatma ve ses dili seçimi oturum gerektirmez.
 
 ## iOS 12 notları
 
-- Uygulama, WebKit'e hiç bağlı değildir; özel/private WebKit API'si kullanmaz.
-  Bu nedenle App Store derlemesi için ek bir derleme koşulu gerekmez.
-- Video ve ses ayrı HTTPS akışları olarak `AVPlayer` ile oynatılır; iOS 12'de
-  Media Source Extensions gerekmez.
+- Uygulama WebKit'in özel/private API'sini kullanmaz; App Store derlemesi için
+  ek derleme koşulu gerekmez. MSE etkinleştirilmez.
+- Video ve ses ayrı HTTPS akışları olarak `AVPlayer` ile oynatılır.
 - Çok dilli videolarda dublaj seçimi tamamen yerel oynatıcıda yapılır.
-
-## Çoklu ses nasıl çalışır?
-
-1. Video bağlantısı çözümlenir; `YouTubeStreamService` Innertube üzerinden
-   video ve ses akışlarını alır.
-2. Oynatıcı açılır; varsayılan ses parçasıyla başlar.
-3. **Ses** düğmesine basıldığında tüm dublaj dilleri listelenir.
-4. Seçim yapıldığında yeni ses akışı yüklenir ve mevcut görüntü konumuna
-   hizalanarak oynatılır; video kaldığı yerden devam eder.
 
 ## Test kontrol listesi
 
-- [ ] Bağlantı veya video kimliği girilince video oynar, ses gelir.
+- [ ] Uygulama açılışta YouTube ana sayfasını yükler.
+- [ ] Arama yapılabilir ve sonuçlara gidilebilir.
+- [ ] Bir videoya dokununca yerel oynatıcı açılır, video ve ses gelir.
 - [ ] **Ses** menüsü çok sesli bir videoda (ör. `APaVrMMzoN8`) dilleri listeler.
 - [ ] Dil değiştirilince video konumu korunur ve ses anında değişir.
-- [ ] Oynat/duraklat, sarma ve süre göstergesi çalışır.
-- [ ] Home'a basınca ses arka planda devam eder; öne gelince görüntü senkronlanır.
-- [ ] Telefon görüşmesi / Siri sırasında oynatma durur.
+- [ ] Oynatıcı kapatılınca YouTube sonuç sayfasına dönülür.
+- [ ] Panodaki YouTube bağlantısı **Yapıştır** ile açılır.
+- [ ] Google hesabıyla oturum açma denenir (Google kısıtlamasına bağlıdır).
+- [ ] Home'a basınca ses arka planda devam eder.
 - [ ] PiP ve AirPlay cihazda denenir.
-- [ ] Ses akışı bozulduğunda video sessiz oynamaya devam eder ve hata mesajı görünür.
+- [ ] Ses akışı bozulduğunda video sessiz oynamaya devam eder.
 - [ ] Geçersiz bağlantıda anlaşılır hata mesajı görünür.
 
 ## Bilinen sınırlar
 
-- Uygulama artık YouTube'da gezinme/arama sunmaz; bağlantı veya video kimliği
-  ile oynatır. (Web tarayıcı katmanı bilinçli olarak kaldırıldı.)
-- YouTube Innertube yanıtları Google tarafından değiştirilebilir; akış
-  çözümleme bu değişikliklerden etkilenebilir.
-- Uygulama içerik indirmez, kayıt tutmaz ve YouTube hesabı istemez.
-- Reklam gösterilmez; uygulama YouTube'un web oynatıcısını kullanmaz.
+- YouTube'un web arayüzü ve Innertube yanıtları Google tarafından
+  değiştirilebilir; akış çözümleme bu değişikliklerden etkilenebilir.
+- Google, gömülü tarayıcıda oturum açmayı engelleyebilir (yukarıya bakın).
+- Uygulama içerik indirmez ve YouTube hesabı dışında kayıt tutmaz.
+- Reklamlar web sayfasında gösterilir; uygulama reklam engellemez.
 
 ## Yasal not
 

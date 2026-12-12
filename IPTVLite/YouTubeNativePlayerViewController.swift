@@ -53,6 +53,10 @@ final class YouTubeNativePlayerViewController: UIViewController {
     private var routeChangeObserver: NSObjectProtocol?
     private var duration: TimeInterval = 0
 
+    /// Called when the player is dismissed so the browser screen can return to
+    /// the results page instead of leaving YouTube's watch page behind.
+    var onClose: (() -> Void)?
+
     init(info: YouTubeStreamInfo,
          track: YouTubeAudioTrack,
          startTime: TimeInterval) {
@@ -124,6 +128,14 @@ final class YouTubeNativePlayerViewController: UIViewController {
         if isBeingDismissed || navigationController?.isBeingDismissed == true {
             pause()
             UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed || navigationController?.isBeingDismissed == true {
+            onClose?()
+            onClose = nil
         }
     }
 
