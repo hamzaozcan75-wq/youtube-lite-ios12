@@ -1,14 +1,13 @@
 name: YouTubeLite
 
-# Bağımsız, iPad için YouTube oynatıcısı — iOS 12+ hedefi.
+# Bağımsız, iPad için YouTube tarayıcısı — iOS 12+ hedefi.
 # Not: Bu depo, ana `iptv-lite` projesinden ayrıştırılmış tek hedefli bir sürümdür.
-# `YouTubeLite` hedefi, `IPTVLite/` altındaki üç ortak kaynağı (Theme,
-# YouTubeStreamService, YouTubeNativePlayerViewController) kullanır; VLC/FFmpeg
-# gömmez ve kendi paket kimliğine sahiptir.
+# `YouTubeLite` hedefi, `IPTVLite/` altındaki ortak `Theme` kaynağını kullanır;
+# VLC/FFmpeg gömmez ve kendi paket kimliğine sahiptir.
 #
-# Oynatma tamamen yereldir: WKWebView tabanlı web oynatıcı kaldırılmıştır.
-# Uygulama, girilen bağlantıyı YouTubeStreamService ile çözer ve
-# YouTubeNativePlayerViewController (AVPlayer) ile oynatır.
+# Oynatma tamamen YouTube sayfasının kendi web oynatıcısındadır. Uygulama ayrı
+# bir yerel oynatıcı veya ses dili seçimi içermez. iOS 12'de web oynatıcının
+# çalışması için WebKit MSE (Media Source Extensions) desteği açılır.
 
 options:
   bundleIdPrefix: com.hamzaozcan
@@ -48,8 +47,6 @@ targets:
           - Info.plist
           - README.md
       - path: IPTVLite/Theme.swift
-      - path: IPTVLite/YouTubeStreamService.swift
-      - path: IPTVLite/YouTubeNativePlayerViewController.swift
     settings:
       base:
         PRODUCT_NAME: YouTubeLite
