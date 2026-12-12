@@ -10,18 +10,17 @@ import AVFoundation
 ///
 /// Oynatma tamamen YouTube sayfasının kendi web oynatıcısındadır. Uygulama
 /// ayrı bir yerel oynatıcı, akış çözümleyici veya ses dili seçimi içermez.
-/// iOS 12'de MSE (Media Source Extensions) bilinçli olarak **etkinleştirilmez**:
-/// bu sürümde zorlanan adaptif akışlar WKWebView'de çözülemediği için oynatma
-/// takılır. MSE kapalıyken YouTube progressive H.264 (`itag 18`) akışını
-/// kullanır ve bu akış iPad'de sorunsuz oynar.
+///
+/// Sayfaya **hiçbir JavaScript enjekte edilmez**; YouTube'un kendi görünümü ve
+/// oynatıcı davranışı olduğu gibi korunur. Uygulama arka planda ses çalmaz:
+/// arka plan ses modu yoktur, uygulama arka plana geçince medya duraklatılır ve
+/// ses oturumu kapatılır.
 final class YouTubePlayerViewController: UIViewController,
                                          WKNavigationDelegate,
-                                         WKUIDelegate,
-                                         WKScriptMessageHandler {
+                                         WKUIDelegate {
 
     private let homeURL = URL(string: "https://m.youtube.com/")!
     private let lastPageKey = "YouTubeLite.lastPage"
-    private let playbackMessageHandler = "ytLitePlayback"
 
     private let progressView = UIProgressView(progressViewStyle: .bar)
     private let toolbar = UIToolbar()
@@ -42,11 +41,9 @@ final class YouTubePlayerViewController: UIViewController,
 
     private var interruptionObserver: NSObjectProtocol?
     private var routeChangeObserver: NSObjectProtocol?
-    private var activationObserver: NSObjectProtocol?
     private var backgroundObserver: NSObjectProtocol?
+    private var foregroundObserver: NSObjectProtocol?
     private var isAudioInterrupted = false
-
-    private lazy var messageProxy = WeakScriptMessageHandler(self)
 
     /// Safari gibi görünen bir UA: YouTube'un iOS 12'de çözebildiği H.264
     /// akışları sunmasına ve oturum açma akışının çalışmasına yardımcı olur.
@@ -56,49 +53,20 @@ final class YouTubePlayerViewController: UIViewController,
     private lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
-        configuration.allowsPictureInPictureMediaPlayback = true
+        // PiP kapalı: uygulamadan çıkıldığında video/ses yüzen pencerede veya
+        // arka planda devam etmemeli.
+        configuration.allowsPictureInPictureMediaPlayback = false
         configuration.allowsAirPlayForMediaPlayback = true
+        // Oynatma yalnızca kullanıcı dokunuşuyla başlar; sayfa kendi kendine
+        // sesli oynatma başlatamaz.
         if #available(iOS 10.0, *) {
-            configuration.mediaTypesRequiringUserActionForPlayback = []
+            configuration.mediaTypesRequiringUserActionForPlayback = .all
         }
         configuration.preferences.javaScriptEnabled = true
         if #available(iOS 14.0, *) {
             configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         }
         configuration.websiteDataStore = .default()
-        configuration.userContentController.add(messageProxy, name: playbackMessageHandler)
-        configuration.userContentController.addUserScript(
-            WKUserScript(source: playbackBridgeScript,
-                         injectionTime: .atDocumentStart,
-                         forMainFrameOnly: false))
-
-        // Eski YouTube yapıları oynatıcıyı bazen sessiz başlatır. Kullanıcı
-        // bilerek duraklatmadıkça/sessize almadıkça görünen oynatıcının sesini
-        // açık tut.
-        let audioScript = """
-        (function(){
-          function forceAudio(){
-            var media = document.querySelectorAll('video,audio');
-            for (var i = 0; i < media.length; i++) {
-              try {
-                var m = media[i];
-                if (!m.paused && m.offsetWidth > 200 && !window.__ytUserPaused && !window.__ytUserMuted) {
-                  if (m.muted) { m.muted = false; }
-                  if (m.volume < 0.05) { m.volume = 1; }
-                }
-              } catch (e) {}
-            }
-          }
-          if (!window.__ytAudioTimer) {
-            window.__ytAudioTimer = setInterval(forceAudio, 1500);
-          }
-          forceAudio();
-        })();
-        """
-        configuration.userContentController.addUserScript(
-            WKUserScript(source: audioScript,
-                         injectionTime: .atDocumentEnd,
-                         forMainFrameOnly: false))
 
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.customUserAgent = safariUserAgent
@@ -111,60 +79,6 @@ final class YouTubePlayerViewController: UIViewController,
         web.translatesAutoresizingMaskIntoConstraints = false
         return web
     }()
-
-    /// HTML5 oynatma olaylarını yerel tarafa köprüler. `play` ses oturumunu
-    /// etkinleştirir; `__ytUserPaused` kullanıcının bilinçli duraklatmasını
-    /// hatırlar ve uygulama arka plana geçtiğinde WebKit'in kendi kendine
-    /// duraklattığı oynatmayı güvenle devam ettirir.
-    private let playbackBridgeScript = """
-    (function(){
-      if (window.__ytPlaybackBridge) { return; }
-      window.__ytPlaybackBridge = true;
-      window.__ytUserPaused = false;
-      window.__ytUserMuted = false;
-      function isMainMedia(el){
-        try {
-          if (!el || (el.tagName !== 'VIDEO' && el.tagName !== 'AUDIO')) { return false; }
-          return el.offsetWidth > 200;
-        } catch (e) { return false; }
-      }
-      document.addEventListener('play', function(e){
-        if (!isMainMedia(e.target)) { return; }
-        window.__ytUserPaused = false;
-        if (!window.__ytUserMuted) {
-          try {
-            if (e.target.muted) { e.target.muted = false; }
-            if (e.target.volume < 0.05) { e.target.volume = 1; }
-          } catch (err) {}
-        }
-        try { window.webkit.messageHandlers.ytLitePlayback.postMessage('play'); } catch (e) {}
-      }, true);
-      document.addEventListener('pause', function(e){
-        if (!isMainMedia(e.target)) { return; }
-        if (!document.hidden) { window.__ytUserPaused = true; }
-      }, true);
-      document.addEventListener('volumechange', function(e){
-        if (!isMainMedia(e.target)) { return; }
-        window.__ytUserMuted = !!e.target.muted;
-      }, true);
-      window.__ytResumePlayback = function(){
-        if (window.__ytUserPaused) { return; }
-        var best = null;
-        var list = document.querySelectorAll('video');
-        for (var i = 0; i < list.length; i++) {
-          var v = list[i];
-          if (!best || v.offsetWidth > best.offsetWidth) { best = v; }
-        }
-        if (!best || !best.paused) { return; }
-        var result = best.play();
-        if (result && result.catch) { result.catch(function(){}); }
-      };
-      document.addEventListener('visibilitychange', function(){
-        if (!document.hidden) { return; }
-        setTimeout(window.__ytResumePlayback, 250);
-      });
-    })();
-    """
 
     // MARK: - Lifecycle
 
@@ -190,24 +104,14 @@ final class YouTubePlayerViewController: UIViewController,
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        activateAudioSession()
+        configureAudioSession(activate: true)
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        activateAudioSession()
-        resumeBackgroundPlayback()
         guard !hasLoaded else { return }
         hasLoaded = true
         loadInitialPage()
-    }
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        // Paylaşım sayfası gibi bir şey sunulmadıysa ve uygulama arka plana
-        // geçtiyse WebKit oynatmayı duraklatabilir; devam ettir.
-        guard presentedViewController == nil else { return }
-        resumeBackgroundPlayback()
     }
 
     deinit {
@@ -215,14 +119,12 @@ final class YouTubePlayerViewController: UIViewController,
         backObservation?.invalidate()
         forwardObservation?.invalidate()
         [interruptionObserver, routeChangeObserver,
-         activationObserver, backgroundObserver].forEach {
+         backgroundObserver, foregroundObserver].forEach {
             if let observer = $0 {
                 NotificationCenter.default.removeObserver(observer)
             }
         }
         if isViewLoaded {
-            webView.configuration.userContentController
-                .removeScriptMessageHandler(forName: playbackMessageHandler)
             webView.navigationDelegate = nil
             webView.uiDelegate = nil
             webView.stopLoading()
@@ -354,10 +256,16 @@ final class YouTubePlayerViewController: UIViewController,
 
     /// WKWebView medyası uygulamanın ses oturumunu kullanır. `.playback`
     /// kategorisi olmadan iPad'in sessiz anahtarı YouTube'u tamamen susturur.
-    private func activateAudioSession() {
+    /// Oturum yalnızca uygulama ön plandayken etkin tutulur; arka plana
+    /// geçildiğinde kapatılır.
+    private func configureAudioSession(activate: Bool) {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback, options: [])
-        try? session.setActive(true)
+        if activate {
+            try? session.setActive(true)
+        } else {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     private func observeAudioSession() {
@@ -373,13 +281,12 @@ final class YouTubePlayerViewController: UIViewController,
                 switch type {
                 case .began:
                     // Telefon görüşmesi, FaceTime, Siri veya interkom YouTube'u
-                    // hemen susturmalı ve görüşme sırasında arka planda kendi
-                    // kendine devam etmesini engellemeli.
+                    // hemen susturmalı.
                     self.isAudioInterrupted = true
                     self.pausePlayback()
                 case .ended:
                     self.isAudioInterrupted = false
-                    self.activateAudioSession()
+                    self.configureAudioSession(activate: true)
                 @unknown default:
                     break
                 }
@@ -394,18 +301,23 @@ final class YouTubePlayerViewController: UIViewController,
                       reason == .oldDeviceUnavailable else { return }
                 self?.pausePlayback()
             }
-        activationObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: .main) { [weak self] _ in
-                self?.activateAudioSession()
-            }
         backgroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.didEnterBackgroundNotification,
             object: nil,
             queue: .main) { [weak self] _ in
-                guard let self = self, !self.isAudioInterrupted else { return }
-                self.resumeBackgroundPlayback()
+                guard let self = self else { return }
+                // Arka planda ses çalma yok: medyayı duraklat ve ses
+                // oturumunu kapat. Uygulama askıya alınırken ses kesilir.
+                self.pausePlayback()
+                self.configureAudioSession(activate: false)
+            }
+        foregroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main) { [weak self] _ in
+                // Yalnızca ses oturumunu yeniden yapılandır; oynatmayı
+                // kendiliğinden başlatma.
+                self?.configureAudioSession(activate: true)
             }
     }
 
@@ -460,12 +372,12 @@ final class YouTubePlayerViewController: UIViewController,
 
     // MARK: - Playback helpers
 
-    /// YouTube duraklatılırken web oynatıcıyı sustur ve kullanıcının bilinçli
-    /// duraklatmasını işaretle ki arka planda kendi kendine devam etmesin.
+    /// Sayfadaki tüm medyayı duraklatır. Arka plana geçerken, ses kesintisinde
+    /// veya kulaklık çıkarıldığında kullanılır; hiçbir zaman oynatmayı kendi
+    /// kendine yeniden başlatmaz.
     private func pausePlayback() {
         guard isViewLoaded, webView.url != nil else { return }
         let script = """
-        window.__ytUserPaused = true;
         document.querySelectorAll('video,audio').forEach(function(e){
           try { e.pause(); } catch (_) {}
         });
@@ -474,24 +386,6 @@ final class YouTubePlayerViewController: UIViewController,
         if #available(iOS 15.0, *) {
             webView.pauseAllMediaPlayback(completionHandler: nil)
         }
-    }
-
-    /// WebKit'in kendi kendine duraklattığı oynatmayı devam ettirir. Kullanıcı
-    /// YouTube arayüzünden duraklattıysa `__ytUserPaused` bunu korur.
-    private func resumeBackgroundPlayback() {
-        guard isViewLoaded, webView.url != nil else { return }
-        activateAudioSession()
-        webView.evaluateJavaScript("window.__ytResumePlayback && window.__ytResumePlayback();",
-                                   completionHandler: nil)
-    }
-
-    // MARK: - WKScriptMessageHandler
-
-    func userContentController(_ userContentController: WKUserContentController,
-                               didReceive message: WKScriptMessage) {
-        guard message.name == playbackMessageHandler,
-              let event = message.body as? String, event == "play" else { return }
-        activateAudioSession()
     }
 }
 
@@ -577,20 +471,5 @@ extension YouTubePlayerViewController {
         errorHint.text = error.localizedDescription
         errorView.isHidden = false
         updateNavigationButtons()
-    }
-}
-
-/// `WKUserContentController` mesaj işleyicisini güçlü tutar. Bu sarmalayıcı
-/// zayıf referans tutarak view controller ile web view arasında döngüyü önler.
-private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
-    private weak var delegate: WKScriptMessageHandler?
-
-    init(_ delegate: WKScriptMessageHandler) {
-        self.delegate = delegate
-    }
-
-    func userContentController(_ userContentController: WKUserContentController,
-                               didReceive message: WKScriptMessage) {
-        delegate?.userContentController(userContentController, didReceive: message)
     }
 }

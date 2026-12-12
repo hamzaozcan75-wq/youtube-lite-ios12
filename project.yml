@@ -7,7 +7,8 @@ name: YouTubeLite
 #
 # Oynatma tamamen YouTube sayfasının kendi web oynatıcısındadır. Uygulama ayrı
 # bir yerel oynatıcı veya ses dili seçimi içermez. iOS 12'de MSE bilinçli olarak
-# kapalı tutulur; YouTube progressive H.264 akışıyla sorunsuz oynar.
+# kapalı tutulur. Sayfaya script enjekte edilmez ve uygulama arka planda ses
+# çalmaz; arka plana geçince medya duraklatılır, ses oturumu kapatılır.
 
 options:
   bundleIdPrefix: com.hamzaozcan
@@ -24,7 +25,7 @@ settings:
     TARGETED_DEVICE_FAMILY: "2"
     PRODUCT_BUNDLE_IDENTIFIER: com.hamzaozcan.youtubelite
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    CURRENT_PROJECT_VERSION: "2"
     INFOPLIST_FILE: YouTubeLite/Info.plist
     GENERATE_INFOPLIST_FILE: NO
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -52,7 +53,7 @@ targets:
         PRODUCT_NAME: YouTubeLite
         PRODUCT_BUNDLE_IDENTIFIER: com.hamzaozcan.youtubelite
         MARKETING_VERSION: "1.0"
-        CURRENT_PROJECT_VERSION: "1"
+        CURRENT_PROJECT_VERSION: "2"
         INFOPLIST_FILE: YouTubeLite/Info.plist
         IPHONEOS_DEPLOYMENT_TARGET: "12.0"
         TARGETED_DEVICE_FAMILY: "2"

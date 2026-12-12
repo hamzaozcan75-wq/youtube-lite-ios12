@@ -27,9 +27,10 @@ Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık
 - Google hesabıyla oturum açma; oturum çerezleri cihazda saklanır.
 - Oynatma YouTube'un kendi web oynatıcısında; ek yerel oynatıcı yok.
 - iOS 12 için MSE kapalı; video ve ses progressive H.264 akışıyla oynar.
-- Oynatıcının sesi açık tutulur (kullanıcı bilerek susturmadıkça).
+- YouTube sayfasına hiçbir JavaScript/CSS enjekte edilmez; özgün görünüm korunur.
 - Telefon görüşmesi, Siri ve kulaklık çıkarılmasında otomatik duraklatma.
-- Arka planda ses devamı (`UIBackgroundModes = audio`).
+- **Arka planda ses çalınmaz:** arka plan ses modu yoktur; uygulama arka plana
+  geçince medya duraklatılır ve ses oturumu kapatılır.
 - Araç çubuğu: geri / ileri / ana sayfa / yenile / paylaş.
 - Son ziyaret edilen YouTube sayfasını hatırlama.
 - Sayfa yüklenemezse açık hata ekranı ve yeniden deneme.
@@ -40,9 +41,11 @@ Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık
 1. Uygulama `m.youtube.com` ana sayfasını yükler.
 2. Kullanıcı arar / gezinir / isterse oturum açar.
 3. Bir videoya dokunulduğunda YouTube'un kendi web oynatıcısı açılır.
-4. iOS 12'de MSE kapatıldığı için YouTube progressive H.264 akışına düşer ve
-   oynatma sorunsuz çalışır.
-5. Oynatıcı, ses oturumu ve arka plan davranışı uygulama tarafından yönetilir.
+4. iOS 12'de MSE kapatıldığı için YouTube progressive H.264 akışına düşer.
+5. Uygulama sayfaya script enjekte etmez; YouTube'un kendi oynatıcısı ve
+   görünümü olduğu gibi çalışır.
+6. Uygulama arka plana geçtiğinde medya duraklatılır ve ses oturumu kapatılır;
+   arka planda ses çalınmaz.
 
 ## Proje yapısı
 
@@ -52,7 +55,7 @@ Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık
 ├─ Podfile                  # Bağımlılık yok (pod install uyumluluğu için)
 ├─ .github/workflows/       # GitHub Actions: imzasız IPA derleme
 ├─ YouTubeLite/             # Hedef kaynakları
-│  ├─ AppDelegate.swift                  # Giriş, pencere, ses oturumu
+│  ├─ AppDelegate.swift                  # Giriş ve pencere
 │  ├─ YouTubePlayerViewController.swift  # YouTube tarayıcısı (WKWebView)
 │  ├─ Info.plist                         # iOS 12 + iPad yapılandırması
 │  ├─ LaunchScreen.storyboard
@@ -129,7 +132,8 @@ oturum gerektirmez.
 - [ ] Bir videoya dokununca YouTube'un kendi oynatıcısı açılır, video ve ses gelir.
 - [ ] Oynatıcı tam ekran / ileri-geri sarma / duraklatma çalışır.
 - [ ] Google hesabıyla oturum açma denenir (Google kısıtlamasına bağlıdır).
-- [ ] Home'a basınca ses arka planda devam eder.
+- [ ] Home'a basınca ses **kesilir** (arka planda ses çalmaz).
+- [ ] Uygulamayı kapatınca arka planda ses/uygulama kalmaz.
 - [ ] Sayfa yüklenemezse **Yeniden dene** çalışır.
 - [ ] Geçersiz/bağlantı yok durumunda anlaşılır hata görünür.
 
