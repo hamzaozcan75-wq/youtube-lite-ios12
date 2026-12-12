@@ -17,8 +17,6 @@ options:
     iOS: "12.0"
   groupSortPosition: top
   developmentLanguage: tr
-  projectFormat: xcode16_0
-  xcodeVersion: "16.2"
 
 settings:
   base:
