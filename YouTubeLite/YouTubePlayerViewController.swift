@@ -111,8 +111,7 @@ final class YouTubePlayerViewController: UIViewController,
         } catch (e) {}
       }
 
-      function check() {
-        var id = videoID();
+      function notifyID(id) {
         if (!id) { return; }
         if (window.__ytLiteNativeOpened === id) { return; }
         window.__ytLiteNativeOpened = id;
@@ -122,6 +121,17 @@ final class YouTubePlayerViewController: UIViewController,
         } catch (e) {}
       }
 
+      function check() {
+        var id = videoID();
+        if (!id) { return; }
+        if (window.__ytLiteNativeOpened === id) {
+          // The web player must stay silent while the native player is open.
+          pauseMedia();
+          return;
+        }
+        notifyID(id);
+      }
+
       window.__ytLiteResetGuard = function() {
         if (!videoID()) {
           window.__ytLiteNativeOpened = null;
@@ -129,6 +139,15 @@ final class YouTubePlayerViewController: UIViewController,
         }
       };
 
+      document.addEventListener('click', function(e){
+        try {
+          var el = e.target;
+          var a = el && el.closest ? el.closest('a[href]') : null;
+          if (!a) { return; }
+          var m = (a.href || '').match(/[?&]v=([A-Za-z0-9_-]{11})/);
+          if (m) { notifyID(m[1]); }
+        } catch (err) {}
+      }, true);
       document.addEventListener('yt-navigate-finish', function(){ setTimeout(check, 350); }, true);
       window.addEventListener('popstate', function(){ setTimeout(check, 350); }, true);
       setInterval(check, 1200);
