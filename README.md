@@ -91,6 +91,14 @@ xcodebuild \
 
 IPA'yı Sideloadly ile kurabilirsiniz.
 
+### GitHub Actions ile derleme
+
+`.github/workflows/build-unsigned-ipa.yml` iş akışı, macOS runner üzerinde XcodeGen ile
+projeyi üretip `xcodebuild` (imzasız) ile derler ve `YouTubeLite-unsigned-ipa`
+artefaktını yükler. Actions sekmesinden **Run workflow** ile veya `main` dalına push ile
+tetiklenir. (Public depolarda GitHub Actions ücretsizdir; private depolarda macOS
+dakikaları kotaya tabidir.)
+
 ## iOS 12 notları
 
 - Uygulama, WebKit'e hiç bağlı değildir; özel/private WebKit API'si kullanmaz.
