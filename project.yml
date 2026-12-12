@@ -6,8 +6,9 @@ name: YouTubeLite
 # YouTubeStreamService, YouTubeNativePlayerViewController) kullanır; VLC/FFmpeg
 # gömmez ve kendi paket kimliğine sahiptir.
 #
-# `YouTubeLite-iOS12/` klasörü, iOS 12'ye özel deneysel sürümün kaynaklarını
-# referans olarak barındırır; derlenen ana hedef `YouTubeLite` (bu dosya) olur.
+# Oynatma tamamen yereldir: WKWebView tabanlı web oynatıcı kaldırılmıştır.
+# Uygulama, girilen bağlantıyı YouTubeStreamService ile çözer ve
+# YouTubeNativePlayerViewController (AVPlayer) ile oynatır.
 
 options:
   bundleIdPrefix: com.hamzaozcan
@@ -61,8 +62,6 @@ targets:
         IPHONEOS_DEPLOYMENT_TARGET: "12.0"
         TARGETED_DEVICE_FAMILY: "2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # iOS 12–14 için WebKit MSE tercihi (özel API). App Store derlemesinde kaldırın.
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "YOUTUBELITE_ENABLE_MSE $(inherited)"
 
 schemes:
   YouTubeLite:

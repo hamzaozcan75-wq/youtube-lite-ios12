@@ -7,23 +7,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Aggressive audio session for stability and network resilience
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, 
-                                mode: .moviePlayback, 
-                                options: [.duckOthers, .defaultToSpeaker])
-        try? session.setActive(true, options: .notifyOthersOnDeactivation)
-        
-        // Network resilience: configure URLSession
-        let sessionConfig = URLSessionConfiguration.default
-        sessionConfig.timeoutIntervalForRequest = 30
-        sessionConfig.timeoutIntervalForResource = 300
-        sessionConfig.requestCachePolicy = .returnCacheDataElseLoad
-        sessionConfig.httpMaximumConnectionsPerHost = 6
-        sessionConfig.waitsForConnectivity = true
-        
-        // WebKit configuration for better streaming
-        URLSession.shared.configuration.requestCachePolicy = .returnCacheDataElseLoad
+        // Keep audio audible with the iPad silent switch and allow background
+        // audio. `.defaultToSpeaker` is only valid with `.playAndRecord`, so it
+        // is intentionally not used here.
+        activateAudioSession()
 
         window = UIWindow(frame: UIScreen.main.bounds)
         window?.backgroundColor = .black
@@ -42,20 +29,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     func applicationDidEnterBackground(_ application: UIApplication) {
-        // Keep audio session active for background playback
-        let session = AVAudioSession.sharedInstance()
-        try? session.setActive(true, options: .notifyOthersOnDeactivation)
+        // Keep the audio session active for background playback.
+        activateAudioSession()
     }
-    
+
     func applicationWillEnterForeground(_ application: UIApplication) {
-        // Maintain audio session
-        let session = AVAudioSession.sharedInstance()
-        try? session.setActive(true)
+        activateAudioSession()
     }
-    
+
     func applicationDidBecomeActive(_ application: UIApplication) {
-        // Ensure audio continues
+        activateAudioSession()
+    }
+
+    private func activateAudioSession() {
         let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .moviePlayback, options: [])
         try? session.setActive(true)
     }
 }

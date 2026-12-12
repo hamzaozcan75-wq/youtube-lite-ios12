@@ -36,16 +36,6 @@
 	<true/>
 	<key>MinimumOSVersion</key>
 	<string>12.0</string>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<!-- YouTube itself is HTTPS. Embedded third-party content and
-		     thumbnails occasionally load HTTP resources, so the web content
-		     exception is kept; arbitrary app-level HTTP is not enabled. -->
-		<key>NSAllowsArbitraryLoads</key>
-		<false/>
-		<key>NSAllowsArbitraryLoadsInWebContent</key>
-		<true/>
-	</dict>
 	<key>NSHumanReadableCopyright</key>
 	<string>© 2026 Hamza Özcan</string>
 	<key>UIBackgroundModes</key>

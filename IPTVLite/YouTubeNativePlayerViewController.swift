@@ -4,13 +4,11 @@ import AVKit
 
 /// Plays a YouTube video with a selectable dubbed audio track using AVPlayer.
 ///
-/// iOS 12 WebKit has no Media Source Extensions, so YouTube's embedded player
-/// cannot switch between dubbed languages there. This player receives the
-/// separate video and audio-only streams from `YouTubeStreamService`, plays the
-/// video muted and the selected language through a second AVPlayer, and keeps
-/// the two clocks together. It is only used as a fallback; on iOS versions
-/// where the web player exposes audio tracks, the normal YouTube view stays in
-/// charge.
+/// This is the only player in the app: the WKWebView based web player was
+/// removed because YouTube's browser player is unreliable on iOS 12. The view
+/// receives the separate video and audio-only streams from
+/// `YouTubeStreamService`, plays the video muted and the selected language
+/// through a second AVPlayer, and keeps the two clocks together.
 final class YouTubeNativePlayerViewController: UIViewController {
     private let info: YouTubeStreamInfo
     private var selectedTrack: YouTubeAudioTrack
@@ -39,6 +37,8 @@ final class YouTubeNativePlayerViewController: UIViewController {
     private var isPlaying = false
     private var isSeeking = false
     private var isReady = false
+    private var videoReady = false
+    private var audioReady = false
     private var didStart = false
     private var isInBackground = false
     private var timeObserver: Any?
@@ -320,9 +320,14 @@ final class YouTubeNativePlayerViewController: UIViewController {
                 self.isInBackground = false
                 guard self.isPlaying else { return }
                 self.activateAudioSession()
-                self.audioPlayer.play()
+                let audioUsable = self.audioPlayer.currentItem?.status == .readyToPlay
+                if audioUsable {
+                    self.audioPlayer.play()
+                }
                 if self.pipController?.isPictureInPictureActive != true {
-                    let time = self.audioPlayer.currentTime()
+                    let time = audioUsable
+                        ? self.audioPlayer.currentTime()
+                        : self.videoPlayer.currentTime()
                     self.videoPlayer.seek(to: time,
                                           toleranceBefore: .zero,
                                           toleranceAfter: .zero) { _ in
@@ -449,27 +454,68 @@ final class YouTubeNativePlayerViewController: UIViewController {
     private func handle(item: AVPlayerItem, kind: String) {
         switch item.status {
         case .readyToPlay:
+            if item === videoPlayer.currentItem {
+                videoReady = true
+            }
+            if item === audioPlayer.currentItem {
+                audioReady = true
+            }
             spinner.stopAnimating()
-            statusLabel.isHidden = true
-            beginPlayback()
+            if !didStart {
+                statusLabel.isHidden = true
+                beginPlayback()
+            } else if item === audioPlayer.currentItem {
+                // The picture may already be running silently because the audio
+                // stream finished loading late. Join the two clocks now.
+                alignAudioToVideo()
+            }
         case .failed:
             spinner.stopAnimating()
-            statusLabel.isHidden = false
-            statusLabel.text = "\(kind) yüklenemedi. \(item.error?.localizedDescription ?? "")"
+            if item === videoPlayer.currentItem {
+                videoReady = false
+                statusLabel.isHidden = false
+                statusLabel.text = "Video yüklenemedi. \(item.error?.localizedDescription ?? "")"
+            } else {
+                // A slow or broken audio stream must never block the picture.
+                // Keep the video running silently and let the user pick another
+                // language from the "Ses" menu.
+                audioReady = false
+                showTransientStatus("Ses parçası yüklenemedi, video sessiz oynatılıyor. " +
+                    (item.error?.localizedDescription ?? ""))
+                beginPlayback()
+            }
         default:
             break
         }
     }
 
+    /// Shows a short-lived message over the picture without stopping playback.
+    private func showTransientStatus(_ text: String) {
+        statusLabel.isHidden = false
+        statusLabel.text = text
+        NSObject.cancelPreviousPerformRequests(withTarget: self,
+                                               selector: #selector(hideTransientStatus),
+                                               object: nil)
+        perform(#selector(hideTransientStatus), with: nil, afterDelay: 5)
+    }
+
+    @objc private func hideTransientStatus() {
+        guard isReady, didStart else { return }
+        statusLabel.isHidden = true
+    }
+
+    /// Starts the picture as soon as the video stream is ready. The separate
+    /// audio stream is joined when it becomes ready, so a slow or broken audio
+    /// stream no longer leaves the player stuck on a black screen.
     private func beginPlayback() {
-        guard !didStart,
-              videoPlayer.currentItem?.status == .readyToPlay,
-              audioPlayer.currentItem?.status == .readyToPlay else { return }
+        guard !didStart, videoReady, let item = videoPlayer.currentItem else { return }
         didStart = true
         isReady = true
+        spinner.stopAnimating()
+        statusLabel.isHidden = true
 
         if duration <= 0 {
-            let value = CMTimeGetSeconds(videoPlayer.currentItem?.duration ?? .zero)
+            let value = CMTimeGetSeconds(item.duration)
             if value.isFinite && value > 0 {
                 duration = value
                 slider.maximumValue = Float(duration)
@@ -480,9 +526,33 @@ final class YouTubeNativePlayerViewController: UIViewController {
         let time = CMTime(seconds: startTime, preferredTimescale: 600)
         videoPlayer.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
             guard let self = self else { return }
-            self.audioPlayer.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-                self.play()
+            self.isPlaying = true
+            self.videoPlayer.play()
+            self.updatePlayButton()
+            self.activateAudioSession()
+            self.alignAudioToVideo()
+        }
+    }
+
+    /// Seeks the selected audio stream onto the video clock and starts it. Used
+    /// both for the initial join and when the user switches language.
+    private func alignAudioToVideo() {
+        guard didStart,
+              let audioItem = audioPlayer.currentItem,
+              audioItem.status == .readyToPlay else { return }
+        audioReady = true
+        let videoTime = videoPlayer.currentTime()
+        let videoSeconds = CMTimeGetSeconds(videoTime)
+        let audioSeconds = CMTimeGetSeconds(audioPlayer.currentTime())
+        let needsSeek = !videoSeconds.isFinite || !audioSeconds.isFinite ||
+            abs(audioSeconds - videoSeconds) > 0.25
+        if needsSeek {
+            audioPlayer.seek(to: videoTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                guard let self = self, self.isPlaying else { return }
+                self.audioPlayer.play()
             }
+        } else if isPlaying && audioPlayer.timeControlStatus != .playing {
+            audioPlayer.play()
         }
     }
 
@@ -616,28 +686,40 @@ final class YouTubeNativePlayerViewController: UIViewController {
     private func switchTrack(_ track: YouTubeAudioTrack) {
         guard track.id != selectedTrack.id else { return }
         selectedTrack = track
+        audioReady = false
+        updateAudioButton()
 
         let wasPlaying = isPlaying
-        let time = videoPlayer.currentTime()
         audioPlayer.pause()
         let item = AVPlayerItem(url: track.url)
+        item.preferredForwardBufferDuration = 5
         audioPlayer.replaceCurrentItem(with: item)
-        audioPlayer.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            guard let self = self else { return }
-            if wasPlaying || self.isPlaying {
-                self.audioPlayer.play()
-            }
-        }
+
         audioStatusObservation?.invalidate()
-        audioStatusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-            guard item.status == .failed else { return }
+        audioStatusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
             DispatchQueue.main.async {
-                self?.statusLabel.isHidden = false
-                self?.statusLabel.text = "Ses parçası yüklenemedi. " +
-                    (item.error?.localizedDescription ?? "")
+                // Ignore stale callbacks from a track that was replaced again.
+                guard let self = self, self.audioPlayer.currentItem === item else { return }
+                switch item.status {
+                case .readyToPlay:
+                    self.audioReady = true
+                    let target = self.videoPlayer.currentTime()
+                    self.audioPlayer.seek(to: target,
+                                          toleranceBefore: .zero,
+                                          toleranceAfter: .zero) { [weak self] _ in
+                        guard let self = self else { return }
+                        if wasPlaying || self.isPlaying {
+                            self.audioPlayer.play()
+                        }
+                    }
+                case .failed:
+                    self.showTransientStatus("Ses parçası yüklenemedi. " +
+                        (item.error?.localizedDescription ?? ""))
+                default:
+                    break
+                }
             }
         }
-        updateAudioButton()
     }
 
     private func updateAudioButton() {

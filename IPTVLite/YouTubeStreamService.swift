@@ -105,10 +105,16 @@ final class YouTubeStreamService {
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [])
 
-        session.dataTask(with: request) { [weak self] data, _, error in
+        session.dataTask(with: request) { [weak self] data, response, error in
             guard let self = self else { return }
             if let error = error {
                 completion(.failure(error))
+                return
+            }
+            if let http = response as? HTTPURLResponse,
+               !(200...299).contains(http.statusCode) {
+                completion(.failure(YouTubeStreamError.unavailable(
+                    "YouTube sunucusu \(http.statusCode) yanıtı verdi.")))
                 return
             }
             guard let data = data else {
@@ -148,7 +154,9 @@ final class YouTubeStreamService {
         }
 
         if duration <= 0,
-           let firstAudio = formats.first(where: { ($0["itag"] as? Int) == 140 }),
+           let firstAudio = formats.first(where: { format in
+               (format["mimeType"] as? String)?.hasPrefix("audio/mp4") == true
+           }),
            let milliseconds = firstAudio["approxDurationMs"] as? String,
            let value = Double(milliseconds) {
             duration = value / 1000.0
@@ -167,24 +175,34 @@ final class YouTubeStreamService {
     private func audioTracks(from formats: [[String: Any]]) throws -> [YouTubeAudioTrack] {
         var order: [String] = []
         var best: [String: AudioCandidate] = [:]
+        var untagged: AudioCandidate?
 
         for format in formats {
             guard let mime = format["mimeType"] as? String,
                   mime.hasPrefix("audio/mp4"),
                   let urlString = format["url"] as? String,
-                  let url = URL(string: urlString),
-                  let track = format["audioTrack"] as? [String: Any],
-                  let id = track["id"] as? String, !id.isEmpty else { continue }
-
-            if !order.contains(id) { order.append(id) }
+                  let url = URL(string: urlString) else { continue }
 
             // itag 140 is 128 kbps AAC and decodes on every iOS 12 iPad.
             // 139 is the 48 kbps fallback with the same audio track.
             let itag = format["itag"] as? Int ?? 0
             let bitrate = format["bitrate"] as? Int ?? 0
             let score = (itag == 140 ? 1_000_000 : 0) + bitrate
+            let candidate = AudioCandidate(format: format, url: url, score: score)
+
+            guard let track = format["audioTrack"] as? [String: Any],
+                  let id = track["id"] as? String, !id.isEmpty else {
+                // Some responses omit the audioTrack metadata. Remember the
+                // best stream so playback can still start instead of failing.
+                if untagged == nil || (untagged?.score ?? 0) < score {
+                    untagged = candidate
+                }
+                continue
+            }
+
+            if !order.contains(id) { order.append(id) }
             if let current = best[id], current.score >= score { continue }
-            best[id] = AudioCandidate(format: format, url: url, score: score)
+            best[id] = candidate
         }
 
         var result: [YouTubeAudioTrack] = []
@@ -198,6 +216,13 @@ final class YouTubeStreamService {
                                             name: name,
                                             url: candidate.url,
                                             isDefault: isDefault))
+        }
+
+        if result.isEmpty, let candidate = untagged {
+            result.append(YouTubeAudioTrack(id: "default",
+                                            name: "Orijinal",
+                                            url: candidate.url,
+                                            isDefault: true))
         }
 
         guard !result.isEmpty else { throw YouTubeStreamError.noAudio }
