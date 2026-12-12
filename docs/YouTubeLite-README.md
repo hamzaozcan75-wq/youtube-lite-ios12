@@ -9,9 +9,10 @@ iPad için hazırlanmış hafif bir YouTube tarayıcısı:
 - **Oynatma:** Video, YouTube sayfasının **kendi web oynatıcısında** oynar.
   Uygulama ayrı bir yerel oynatıcı, akış çözümleyici veya ses dili menüsü
   içermez.
-- **iOS 12 desteği:** WebKit'in Media Source Extensions (MSE) desteği, web view
-  oluşturulmadan önce açılır. Bu, YouTube'un iOS 12'de kullandığı uyarlanabilir
-  akışların çalışmasını sağlar.
+- **iOS 12 desteği:** MSE bilinçli olarak kapalıdır. YouTube bu durumda
+  progressive H.264 (`itag 18`) akışı sunar; iPad bu akışı yerleşik olarak
+  sorunsuz oynatır. MSE zorlandığında iOS 12 WebKit adaptif akışı çözemediği
+  için video takılıyordu.
 
 Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık yoktur.
 
@@ -25,7 +26,7 @@ Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık
 - YouTube mobil sitesinde gezinme: arama, ana sayfa, abonelikler, geçmiş.
 - Google hesabıyla oturum açma; oturum çerezleri cihazda saklanır.
 - Oynatma YouTube'un kendi web oynatıcısında; ek yerel oynatıcı yok.
-- iOS 12 için WebKit MSE etkinleştirilir; video ve ses adaptif akışla oynar.
+- iOS 12 için MSE kapalı; video ve ses progressive H.264 akışıyla oynar.
 - Oynatıcının sesi açık tutulur (kullanıcı bilerek susturmadıkça).
 - Telefon görüşmesi, Siri ve kulaklık çıkarılmasında otomatik duraklatma.
 - Arka planda ses devamı (`UIBackgroundModes = audio`).
@@ -39,7 +40,8 @@ Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık
 1. Uygulama `m.youtube.com` ana sayfasını yükler.
 2. Kullanıcı arar / gezinir / isterse oturum açar.
 3. Bir videoya dokunulduğunda YouTube'un kendi web oynatıcısı açılır.
-4. iOS 12'de oynatmanın çalışması için WebKit MSE desteği önceden açılır.
+4. iOS 12'de MSE kapatıldığı için YouTube progressive H.264 akışına düşer ve
+   oynatma sorunsuz çalışır.
 5. Oynatıcı, ses oturumu ve arka plan davranışı uygulama tarafından yönetilir.
 
 ## Proje yapısı
@@ -113,12 +115,10 @@ oturum gerektirmez.
 
 ## iOS 12 notları
 
-- Web oynatıcının çalışabilmesi için WebKit'in özel
-  `WKPreferencesSetMediaSourceEnabled` / `_setMediaSourceEnabled:` yolu
-  kullanılır. Bu bir **private API**'dir; imzasız/Sideload kurulumda sorun
-  çıkarmaz, ancak App Store incelemesinde reddedilebilir.
-- iOS 15 ve üzerinde bu tercih açılmaz (`< 15` koşulu); WebKit kendi başına MSE
-  sunar.
+- Web oynatıcının iOS 12'de çalışması için **MSE açılmaz**. Aksine, MSE zorla
+  açıldığında WebKit adaptif akışı çözemediği için video takılır. Progressive
+  H.264 akışı (`itag 18`, genellikle 360p) kullanılır.
+- Bu nedenle özel/private WebKit API'si kullanılmaz.
 - Video ve ses, YouTube sayfasının oynatıcısı içinde HTTPS üzerinden oynar.
 - Uygulama içerik indirmez.
 
@@ -137,7 +137,7 @@ oturum gerektirmez.
 
 - YouTube'un web arayüzü ve oynatıcısı Google tarafından değiştirilebilir.
 - Google, gömülü tarayıcıda oturum açmayı engelleyebilir (yukarıya bakın).
-- MSE özel API'si App Store dağıtımı için uygun değildir.
+- Progressive akış nedeniyle çözünürlük genellikle 360p ile sınırlıdır.
 - Reklamlar web sayfasında gösterilir; uygulama reklam engellemez.
 
 ## Yasal not

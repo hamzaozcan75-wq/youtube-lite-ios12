@@ -6,8 +6,8 @@ name: YouTubeLite
 # VLC/FFmpeg gömmez ve kendi paket kimliğine sahiptir.
 #
 # Oynatma tamamen YouTube sayfasının kendi web oynatıcısındadır. Uygulama ayrı
-# bir yerel oynatıcı veya ses dili seçimi içermez. iOS 12'de web oynatıcının
-# çalışması için WebKit MSE (Media Source Extensions) desteği açılır.
+# bir yerel oynatıcı veya ses dili seçimi içermez. iOS 12'de MSE bilinçli olarak
+# kapalı tutulur; YouTube progressive H.264 akışıyla sorunsuz oynar.
 
 options:
   bundleIdPrefix: com.hamzaozcan

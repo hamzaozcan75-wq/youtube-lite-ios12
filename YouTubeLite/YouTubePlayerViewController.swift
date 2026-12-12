@@ -1,8 +1,6 @@
 import UIKit
 import WebKit
 import AVFoundation
-import Darwin
-import ObjectiveC
 
 /// YouTube Lite'ın ana ekranı.
 ///
@@ -12,9 +10,10 @@ import ObjectiveC
 ///
 /// Oynatma tamamen YouTube sayfasının kendi web oynatıcısındadır. Uygulama
 /// ayrı bir yerel oynatıcı, akış çözümleyici veya ses dili seçimi içermez.
-/// iOS 12'de YouTube'un web oynatıcısının çalışabilmesi için WebKit'in Media
-/// Source Extensions (MSE) desteği açılır; bu, IPTV Lite içindeki çalışan
-/// YouTube ekranıyla aynı yapılandırmadır.
+/// iOS 12'de MSE (Media Source Extensions) bilinçli olarak **etkinleştirilmez**:
+/// bu sürümde zorlanan adaptif akışlar WKWebView'de çözülemediği için oynatma
+/// takılır. MSE kapalıyken YouTube progressive H.264 (`itag 18`) akışını
+/// kullanır ve bu akış iPad'de sorunsuz oynar.
 final class YouTubePlayerViewController: UIViewController,
                                          WKNavigationDelegate,
                                          WKUIDelegate,
@@ -63,7 +62,9 @@ final class YouTubePlayerViewController: UIViewController,
             configuration.mediaTypesRequiringUserActionForPlayback = []
         }
         configuration.preferences.javaScriptEnabled = true
-        self.enableMediaSource(in: configuration.preferences)
+        if #available(iOS 14.0, *) {
+            configuration.defaultWebpagePreferences.allowsContentJavaScript = true
+        }
         configuration.websiteDataStore = .default()
         configuration.userContentController.add(messageProxy, name: playbackMessageHandler)
         configuration.userContentController.addUserScript(
@@ -91,6 +92,7 @@ final class YouTubePlayerViewController: UIViewController,
           if (!window.__ytAudioTimer) {
             window.__ytAudioTimer = setInterval(forceAudio, 1500);
           }
+          forceAudio();
         })();
         """
         configuration.userContentController.addUserScript(
@@ -405,32 +407,6 @@ final class YouTubePlayerViewController: UIViewController,
                 guard let self = self, !self.isAudioInterrupted else { return }
                 self.resumeBackgroundPlayback()
             }
-    }
-
-    // MARK: - Media source
-
-    /// YouTube, dublaj/ses parçalarını yalnızca uyarlanabilir akış (Media Source
-    /// Extensions) ile sunar. WebKit, WKWebView'de MSE'yi iOS'ta varsayılan
-    /// olarak kapalı tutar; bu durumda mobil sayfa tek bir aşamalı akışa düşer.
-    /// Web view oluşturulmadan önce bu özel tercihi açmak, YouTube'un Safari'de
-    /// kullandığı akışları kullanmasını sağlar ve iOS 12'de oynatmayı çalıştırır.
-    /// Sembol bazı sürümlerde bulunmadığından hem C hem Objective-C yolu korunur.
-    private func enableMediaSource(in preferences: WKPreferences) {
-        guard ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 15 else { return }
-
-        typealias CSetter = @convention(c) (UnsafeRawPointer, Bool) -> Void
-        let defaultHandle = UnsafeMutableRawPointer(bitPattern: -2)
-        if let symbol = dlsym(defaultHandle, "WKPreferencesSetMediaSourceEnabled") {
-            let setter = unsafeBitCast(symbol, to: CSetter.self)
-            setter(Unmanaged.passUnretained(preferences).toOpaque(), true)
-            return
-        }
-
-        let selector = NSSelectorFromString("_setMediaSourceEnabled:")
-        guard let method = class_getInstanceMethod(WKPreferences.self, selector) else { return }
-        typealias ObjCSetter = @convention(c) (UnsafeRawPointer, Selector, Bool) -> Void
-        let implementation = unsafeBitCast(method_getImplementation(method), to: ObjCSetter.self)
-        implementation(Unmanaged.passUnretained(preferences).toOpaque(), selector, true)
     }
 
     // MARK: - Actions
