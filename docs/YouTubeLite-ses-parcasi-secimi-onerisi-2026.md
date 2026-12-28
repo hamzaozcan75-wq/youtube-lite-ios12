@@ -48,7 +48,7 @@
 | Ses oturumu yönetimi (satır 261-322) | `.playback` / `.moviePlayback`, kesinti, kulaklık çıkarma ve arka planda duraklatma | İyi durumda; yerel oynatıcıda aynı politika korunmalı (arka planda ses çalma yok) |
 | `Info.plist` | ATS `NSAllowsArbitraryLoadsInWebContent = true`; arka plan ses modu yok; PiP kapalı | `googlevideo.com` HTTPS olduğundan yerel `URLSession`/`AVPlayer` için yeni ATS istisnası gerekmez. Değişiklik gerekmez |
 | `project.yml` | Tek hedef, iOS 12.0, bağımlılık yok, kaynaklar `YouTubeLite/` altından otomatik | Yeni Swift dosyaları aynı klasöre eklenince otomatik dahil olur; bağımlılık eklenmez |
-| `docs/YouTubeLite-oynatma-analizi-2026.md` | Web oynatıcının kırık olduğu, InnerTube **HLS** + AVPlayer önerisi | **Güncellenmeli:** Canlı testte HLS manifestosu dönmedi; buna karşılık doğrudan `adaptiveFormats` (ayrı video + çoklu AAC ses) URL'leri çalıştı |
+| `archive/docs/YouTubeLite-oynatma-analizi-2026.md` | Web oynatıcının kırık olduğu, InnerTube **HLS** + AVPlayer önerisi | **Güncellenmeli:** Canlı testte HLS manifestosu dönmedi; buna karşılık doğrudan `adaptiveFormats` (ayrı video + çoklu AAC ses) URL'leri çalıştı |
 | `README.md` / `project.yml` yorumları | iOS 12'de MSE kapalı, progressive `itag 18` ile oynatma iddiası | **Güncellenmeli:** Test edilen yanıtta progressive `formats` boş; yalnız adaptif ayrı video/ses akışları var |
 
 ### 2.1. Depo geçmişindeki önemli fırsat
@@ -142,7 +142,7 @@ struct YouTubeStreamInfo {
 
 ### Neden HLS'e bağlanmamalı?
 
-Önceki analiz raporu (`docs/YouTubeLite-oynatma-analizi-2026.md`) HLS manifestosunu ana yol olarak önermişti. Bugünkü canlı yanıtta `IOS`/`ANDROID` istemcilerinden `hlsManifestUrl` gelmiyor; buna karşılık doğrudan `adaptiveFormats` URL'leri sorunsuz çalışıyor. Bu nedenle v1 **`adaptiveFormats` + çift AVPlayer** üzerine kurulmalı; HLS yolu ileride manifest dönerse eklenebilecek opsiyonel bir arka uç olarak soyutlanmalıdır. Böylece tek bir varsayıma kilitlenilmez.
+Önceki analiz raporu (`archive/docs/YouTubeLite-oynatma-analizi-2026.md`) HLS manifestosunu ana yol olarak önermişti. Bugünkü canlı yanıtta `IOS`/`ANDROID` istemcilerinden `hlsManifestUrl` gelmiyor; buna karşılık doğrudan `adaptiveFormats` URL'leri sorunsuz çalışıyor. Bu nedenle v1 **`adaptiveFormats` + çift AVPlayer** üzerine kurulmalı; HLS yolu ileride manifest dönerse eklenebilecek opsiyonel bir arka uç olarak soyutlanmalıdır. Böylece tek bir varsayıma kilitlenilmez.
 
 ---
 
@@ -303,4 +303,4 @@ Toplam: **~2,5–4 iş günü**. Üçüncü taraf bağımlılık ve proje yapıs
 2. **Hibrit modeli (Seçenek 2) uygulayın:** Arayüz `WKWebView`'de kalır; videolar InnerTube `adaptiveFormats` + çift AVPlayer ile yerel oynatılır. Canlı test, ihtiyaç duyulan tüm verilerin (9 ses parçası, H.264 video, doğrudan çalışan URL'ler) bugün mevcut olduğunu doğruladı.
 3. **HLS'e v1'de bağlanmayın;** test edilen yanıtta `hlsManifestUrl` yok. `adaptiveFormats` yolunu birincil yapın, HLS'yi ileride eklenebilecek opsiyonel bir sağlayıcı olarak tasarlayın.
 4. **Depo geçmişindeki `79ac669` commit'indeki `YouTubeStreamService` ve `YouTubeNativePlayerViewController` kodunu başlangıç iskeleti olarak kullanın;** arka planda ses çalma davranışını mevcut ürün kararına göre kaldırın, hata yönetimi ve istemci yedeklemesini güçlendirin.
-5. **Belgeleri güncelleyin:** `README.md`, `project.yml` yorumları ve `docs/YouTubeLite-oynatma-analizi-2026.md` içindeki "progressive itag 18" / "HLS ana yol" ifadeleri, cihaz doğrulaması sonrası canlı bulgularla uyumlu hale getirilmelidir.
+5. **Belgeleri güncelleyin:** `README.md`, `project.yml` yorumları ve `archive/docs/YouTubeLite-oynatma-analizi-2026.md` içindeki "progressive itag 18" / "HLS ana yol" ifadeleri, cihaz doğrulaması sonrası canlı bulgularla uyumlu hale getirilmelidir.

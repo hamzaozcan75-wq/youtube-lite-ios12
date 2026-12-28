@@ -94,7 +94,6 @@ Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık
 ```text
 .
 ├─ project.yml              # XcodeGen tanımı (tek hedef: YouTubeLite, iOS 12)
-├─ Podfile                  # Bağımlılık yok (pod install uyumluluğu için)
 ├─ .github/workflows/       # GitHub Actions: imzasız IPA derleme
 ├─ YouTubeLite/             # Hedef kaynakları
 │  ├─ AppDelegate.swift                      # Giriş ve pencere
@@ -106,22 +105,22 @@ Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık
 │  └─ Assets.xcassets/AppIcon.appiconset
 ├─ IPTVLite/                # Ortak kullanılan tek Swift dosyası
 │  └─ Theme.swift                            # Renkler, yazı tipleri, uzantılar
-└─ docs/
-   ├─ YouTubeLite-README.md
-   ├─ YouTubeLite-ses-parcasi-secimi-onerisi-2026.md
-   └─ YouTubeLite-oynatma-analizi-2026.md
+├─ docs/
+│  └─ YouTubeLite-ses-parcasi-secimi-onerisi-2026.md
+└─ archive/                 # Derlemeye dahil olmayan eski/çoğaltılmış dosyalar
+   └─ README.md             # Arşiv içeriği açıklaması
 ```
 
 ## Derleme (macOS)
 
-Gereksinimler: macOS, Xcode 16.2 (önerilen), [XcodeGen](https://github.com/yonaskolb/XcodeGen)
-ve [CocoaPods](https://cocoapods.org/).
+Gereksinimler: macOS, Xcode 16.2 (önerilen) ve
+[XcodeGen](https://github.com/yonaskolb/XcodeGen). Üçüncü taraf bağımlılık
+yoktur; CocoaPods gerekmez.
 
 ```bash
-brew install xcodegen cocoapods
+brew install xcodegen
 xcodegen generate --spec project.yml
-pod install
-open YouTubeLite.xcworkspace
+open YouTubeLite.xcodeproj
 ```
 
 Xcode'da **YouTubeLite** scheme'ini seçin, *Signing & Capabilities* bölümünde
@@ -131,14 +130,15 @@ Komut satırından imzasız IPA:
 
 ```bash
 xcodegen generate --spec project.yml
-pod install
 xcodebuild \
-  -workspace YouTubeLite.xcworkspace \
+  -project YouTubeLite.xcodeproj \
   -scheme YouTubeLite \
   -configuration Release \
   -sdk iphoneos \
+  -destination 'generic/platform=iOS' \
   -derivedDataPath build \
   ARCHS=arm64 \
+  ONLY_ACTIVE_ARCH=NO \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY="" \

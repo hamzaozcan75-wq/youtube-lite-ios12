@@ -50,7 +50,6 @@ targets:
       - path: YouTubeLite
         excludes:
           - Info.plist
-          - README.md
       - path: IPTVLite/Theme.swift
     settings:
       base:
