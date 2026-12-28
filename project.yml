@@ -2,7 +2,7 @@ name: YouTubeLite
 
 # Bağımsız, iPad için YouTube tarayıcısı — iOS 12+ hedefi.
 # Not: Bu depo, ana `iptv-lite` projesinden ayrıştırılmış tek hedefli bir sürümdür.
-# `YouTubeLite` hedefi, `IPTVLite/` altındaki ortak `Theme` kaynağını kullanır;
+# `YouTubeLite` hedefi, kendi bünyesindeki `Theme.swift` kaynağını kullanır;
 # VLC/FFmpeg gömmez ve kendi paket kimliğine sahiptir.
 #
 # Gezinme, arama, abonelikler ve Google oturumu WKWebView içindedir. Video
@@ -50,7 +50,6 @@ targets:
       - path: YouTubeLite
         excludes:
           - Info.plist
-      - path: IPTVLite/Theme.swift
     settings:
       base:
         PRODUCT_NAME: YouTubeLite

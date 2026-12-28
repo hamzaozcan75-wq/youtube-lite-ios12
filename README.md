@@ -100,11 +100,10 @@ Ağır bir video motoru (VLC/FFmpeg) gömülmez, üçüncü taraf bağımlılık
 │  ├─ YouTubePlayerViewController.swift      # WKWebView tarayıcı + video yakalama
 │  ├─ YouTubeStreamService.swift             # InnerTube istemcisi + akış çözümleme
 │  ├─ YouTubeNativePlayerViewController.swift# Çift AVPlayer + ses parçası menüsü
+│  ├─ Theme.swift                            # Renkler, yazı tipleri, ortak uzantılar
 │  ├─ Info.plist                             # iOS 12 + iPad yapılandırması
 │  ├─ LaunchScreen.storyboard
 │  └─ Assets.xcassets/AppIcon.appiconset
-├─ IPTVLite/                # Ortak kullanılan tek Swift dosyası
-│  └─ Theme.swift                            # Renkler, yazı tipleri, uzantılar
 ├─ docs/
 │  └─ YouTubeLite-ses-parcasi-secimi-onerisi-2026.md
 └─ archive/                 # Derlemeye dahil olmayan eski/çoğaltılmış dosyalar

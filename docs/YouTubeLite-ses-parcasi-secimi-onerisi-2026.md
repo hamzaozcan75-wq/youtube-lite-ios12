@@ -215,7 +215,7 @@ struct YouTubeStreamInfo {
 - **Oynatıcı açıkken arka plan:** Mevcut `backgroundObserver` / `interruptionObserver` / `routeChangeObserver` mantığına yerel oynatıcıyı da ekle (bildirim veya protokol/callback ile `pause()`); arka planda ses çalma yasağı korunur.
 - **Mevcut hata ekranı ve araç çubuğu:** Korunur. WebView'a geri dönüldüğünde kullanıcı aynı sayfada kalır.
 
-**Değişmeyenler:** `Info.plist` (HTTPS yeterli, yeni ATS istisnası gerekmez), `project.yml` (yeni dosyalar otomatik kaynak olur), `AppDelegate.swift`, `IPTVLite/Theme.swift`.
+**Değişmeyenler:** `Info.plist` (HTTPS yeterli, yeni ATS istisnası gerekmez), `project.yml` (yeni dosyalar otomatik kaynak olur), `AppDelegate.swift`, `YouTubeLite/Theme.swift`.
 
 ### 5.2. Oynatma ve senkronizasyon ayrıntıları
 
