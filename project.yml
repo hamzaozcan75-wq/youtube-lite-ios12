@@ -5,10 +5,14 @@ name: YouTubeLite
 # `YouTubeLite` hedefi, `IPTVLite/` altındaki ortak `Theme` kaynağını kullanır;
 # VLC/FFmpeg gömmez ve kendi paket kimliğine sahiptir.
 #
-# Oynatma tamamen YouTube sayfasının kendi web oynatıcısındadır. Uygulama ayrı
-# bir yerel oynatıcı veya ses dili seçimi içermez. iOS 12'de MSE bilinçli olarak
-# kapalı tutulur. Sayfaya script enjekte edilmez ve uygulama arka planda ses
-# çalmaz; arka plana geçince medya duraklatılır, ses oturumu kapatılır.
+# Gezinme, arama, abonelikler ve Google oturumu WKWebView içindedir. Video
+# bağlantıları yakalanır ve oynatma yerel oynatıcıya devredilir: InnerTube
+# `adaptiveFormats` üzerinden H.264 video/mp4 + AAC audio/mp4 akışları çözülür,
+# sessiz video AVPlayer'ı ile seçili ses parçası AVPlayer'ı senkron oynatılır.
+# "Ses parçası" menüsüyle dil değiştirilebilir. PiP, AirPlay ve arka plan sesi
+# kapalıdır; arka plana geçince medya duraklatılır, ses oturumu kapatılır.
+# Sayfaya yalnızca video bağlantısı tıklamalarını yakalayan minimal bir köprü
+# enjekte edilir.
 
 options:
   bundleIdPrefix: com.hamzaozcan

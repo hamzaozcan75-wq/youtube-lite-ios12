@@ -8,19 +8,19 @@ import AVFoundation
 /// Arama, ana sayfa, abonelikler ve Google hesabıyla oturum açma bu ekrandadır;
 /// oturum çerezleri `WKWebsiteDataStore.default()` ile kalıcıdır.
 ///
-/// Oynatma tamamen YouTube sayfasının kendi web oynatıcısındadır. Uygulama
-/// ayrı bir yerel oynatıcı, akış çözümleyici veya ses dili seçimi içermez.
-///
-/// Sayfaya **hiçbir JavaScript enjekte edilmez**; YouTube'un kendi görünümü ve
-/// oynatıcı davranışı olduğu gibi korunur. Uygulama arka planda ses çalmaz:
-/// arka plan ses modu yoktur, uygulama arka plana geçince medya duraklatılır ve
-/// ses oturumu kapatılır.
+/// Bir video bağlantısına tıklandığında video kimliği yakalanır ve oynatma
+/// `YouTubeNativePlayerViewController`'a devredilir. Yerel oynatıcı InnerTube
+/// adaptif akışlarını (ayrı H.264 video + AAC ses parçaları) kullanır; böylece
+/// iOS 12'de ses parçası seçimi yapılabilir. Arka planda ses çalınmaz:
+/// uygulama arka plana geçince medya duraklatılır ve ses oturumu kapatılır.
 final class YouTubePlayerViewController: UIViewController,
                                          WKNavigationDelegate,
-                                         WKUIDelegate {
+                                         WKUIDelegate,
+                                         WKScriptMessageHandler {
 
     private let homeURL = URL(string: "https://m.youtube.com/")!
     private let lastPageKey = "YouTubeLite.lastPage"
+    private let nativeMessageName = "youtubeLiteVideo"
 
     private let progressView = UIProgressView(progressViewStyle: .bar)
     private let toolbar = UIToolbar()
@@ -43,12 +43,96 @@ final class YouTubePlayerViewController: UIViewController,
     private var routeChangeObserver: NSObjectProtocol?
     private var backgroundObserver: NSObjectProtocol?
     private var foregroundObserver: NSObjectProtocol?
-    private var isAudioInterrupted = false
 
-    /// Safari gibi görünen bir UA: YouTube'un iOS 12'de çözebildiği H.264
-    /// akışları sunmasına ve oturum açma akışının çalışmasına yardımcı olur.
+    private var activePlayer: YouTubeNativePlayerViewController?
+    private lazy var messageProxy = WeakScriptMessageHandler(self)
+
+    /// Safari gibi görünen bir UA: YouTube'un H.264 akışları sunmasına ve
+    /// oturum açma akışının çalışmasına yardımcı olur.
     private let safariUserAgent = "Mozilla/5.0 (iPad; CPU OS 12_5 like Mac OS X) " +
         "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/12.1.2 Mobile/15E148 Safari/604.1"
+
+    /// Yalnızca video bağlantısı tıklamalarını yakalayıp yerel oynatıcıya
+    /// iletir; sayfanın oynatıcısına veya oynatma davranışına müdahale etmez.
+    private static let videoBridgeScript = #"""
+    (function() {
+      if (window.__ytLiteBridgeInstalled) { return; }
+      window.__ytLiteBridgeInstalled = true;
+
+      function parseVideo(url) {
+        try {
+          var u = new URL(url, location.href);
+          var host = u.hostname.toLowerCase().replace(/^www\./, '').replace(/^m\./, '');
+          if (host === 'youtu.be') {
+            var seg = u.pathname.split('/').filter(Boolean)[0];
+            if (seg) { return { id: seg, t: u.searchParams.get('t') || '' }; }
+            return null;
+          }
+          if (host !== 'youtube.com') { return null; }
+          if (u.pathname === '/watch') {
+            var v = u.searchParams.get('v');
+            if (v) { return { id: v, t: u.searchParams.get('t') || '' }; }
+          }
+          var m = u.pathname.match(/^\/shorts\/([^\/?#]+)/);
+          if (m) { return { id: m[1], t: u.searchParams.get('t') || '' }; }
+        } catch (e) {}
+        return null;
+      }
+
+      function post(info) {
+        if (!info || !/^[A-Za-z0-9_-]{11}$/.test(info.id || '')) { return false; }
+        try {
+          window.webkit.messageHandlers.youtubeLiteVideo.postMessage({
+            id: info.id,
+            t: info.t || ''
+          });
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      document.addEventListener('click', function(ev) {
+        if (ev.defaultPrevented) { return; }
+        var el = ev.target;
+        if (el && el.nodeType === 3) { el = el.parentElement; }
+        var a = (el && el.closest) ? el.closest('a[href]') : null;
+        if (!a) { return; }
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) { return; }
+        var info = parseVideo(a.href);
+        if (!info) { return; }
+        if (post(info)) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+      }, true);
+
+      function checkLocation() {
+        if (location.pathname !== '/watch' && location.pathname.indexOf('/shorts/') !== 0) {
+          return;
+        }
+        if (window.__ytLiteLastPosted === location.href) { return; }
+        var info = parseVideo(location.href);
+        if (info && post(info)) {
+          window.__ytLiteLastPosted = location.href;
+        }
+      }
+
+      var originalPushState = history.pushState;
+      history.pushState = function() {
+        var result = originalPushState.apply(history, arguments);
+        setTimeout(checkLocation, 0);
+        return result;
+      };
+      var originalReplaceState = history.replaceState;
+      history.replaceState = function() {
+        var result = originalReplaceState.apply(history, arguments);
+        setTimeout(checkLocation, 0);
+        return result;
+      };
+      window.addEventListener('popstate', function() { setTimeout(checkLocation, 0); }, false);
+    })();
+    """#
 
     private lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
@@ -56,7 +140,8 @@ final class YouTubePlayerViewController: UIViewController,
         // PiP kapalı: uygulamadan çıkıldığında video/ses yüzen pencerede veya
         // arka planda devam etmemeli.
         configuration.allowsPictureInPictureMediaPlayback = false
-        configuration.allowsAirPlayForMediaPlayback = true
+        // AirPlay v1'de kapalı; ses/görüntü yalnız bu cihazda oynar.
+        configuration.allowsAirPlayForMediaPlayback = false
         // Oynatma yalnızca kullanıcı dokunuşuyla başlar; sayfa kendi kendine
         // sesli oynatma başlatamaz.
         if #available(iOS 10.0, *) {
@@ -67,6 +152,12 @@ final class YouTubePlayerViewController: UIViewController,
             configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         }
         configuration.websiteDataStore = .default()
+        configuration.userContentController.add(self.messageProxy, name: self.nativeMessageName)
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Self.videoBridgeScript,
+                         injectionTime: .atDocumentEnd,
+                         forMainFrameOnly: true)
+        )
 
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.customUserAgent = safariUserAgent
@@ -125,6 +216,8 @@ final class YouTubePlayerViewController: UIViewController,
             }
         }
         if isViewLoaded {
+            webView.configuration.userContentController
+                .removeScriptMessageHandler(forName: nativeMessageName)
             webView.navigationDelegate = nil
             webView.uiDelegate = nil
             webView.stopLoading()
@@ -239,12 +332,13 @@ final class YouTubePlayerViewController: UIViewController,
     }
 
     private func loadInitialPage() {
-        // Son YouTube sayfasını hatırla; yalnızca geçerli bir YouTube adresi
-        // geri yüklenir, aksi halde ana sayfa açılır.
+        // Son YouTube sayfasını hatırla; yalnızca geçerli bir gezinme adresi
+        // geri yüklenir, video izleme URL'leri ve geçersiz adresler hariç.
         if let saved = UserDefaults.standard.string(forKey: lastPageKey),
            let url = URL(string: saved),
            let host = url.host?.lowercased(),
-           host == "youtube.com" || host.hasSuffix(".youtube.com") {
+           host == "youtube.com" || host.hasSuffix(".youtube.com"),
+           Self.videoInfo(from: url) == nil {
             errorView.isHidden = true
             webView.load(URLRequest(url: url))
         } else {
@@ -254,10 +348,9 @@ final class YouTubePlayerViewController: UIViewController,
 
     // MARK: - Audio session
 
-    /// WKWebView medyası uygulamanın ses oturumunu kullanır. `.playback`
-    /// kategorisi olmadan iPad'in sessiz anahtarı YouTube'u tamamen susturur.
-    /// Oturum yalnızca uygulama ön plandayken etkin tutulur; arka plana
-    /// geçildiğinde kapatılır.
+    /// WKWebView ve yerel oynatıcı medyası uygulamanın ses oturumunu kullanır.
+    /// `.playback` kategorisi olmadan iPad'in sessiz anahtarı sesi tamamen
+    /// susturur. Oturum yalnızca uygulama ön plandayken etkin tutulur.
     private func configureAudioSession(activate: Bool) {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback, options: [])
@@ -280,12 +373,11 @@ final class YouTubePlayerViewController: UIViewController,
                       let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
                 switch type {
                 case .began:
-                    // Telefon görüşmesi, FaceTime, Siri veya interkom YouTube'u
+                    // Telefon görüşmesi, FaceTime, Siri veya interkom medyayı
                     // hemen susturmalı.
-                    self.isAudioInterrupted = true
                     self.pausePlayback()
                 case .ended:
-                    self.isAudioInterrupted = false
+                    // Yalnızca ses oturumunu geri aç; oynatma kendiliğinden başlamaz.
                     self.configureAudioSession(activate: true)
                 @unknown default:
                     break
@@ -370,22 +462,129 @@ final class YouTubePlayerViewController: UIViewController,
         toolbar.items = items
     }
 
+    // MARK: - Native playback handoff
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        guard message.name == nativeMessageName else { return }
+        guard let body = message.body as? [String: Any],
+              let videoID = body["id"] as? String,
+              YouTubeStreamService.isValidVideoID(videoID) else { return }
+        let startTime = Self.parseStartTime(body["t"] as? String)
+        presentNativePlayer(videoID: videoID, startTime: startTime)
+    }
+
+    private func presentNativePlayer(videoID: String, startTime: TimeInterval) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.presentNativePlayer(videoID: videoID, startTime: startTime)
+            }
+            return
+        }
+        guard YouTubeStreamService.isValidVideoID(videoID), activePlayer == nil else { return }
+        pauseWebMedia()
+
+        let player = YouTubeNativePlayerViewController(videoID: videoID, startTime: startTime)
+        player.modalPresentationStyle = .fullScreen
+        player.onClose = { [weak self] in
+            self?.activePlayer = nil
+        }
+        activePlayer = player
+        present(player, animated: true, completion: nil)
+    }
+
+    private static func videoInfo(from url: URL) -> (id: String, startTime: TimeInterval)? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let scheme = components.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              var host = components.host?.lowercased() else { return nil }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        if host.hasPrefix("m.") { host.removeFirst(2) }
+
+        let query = components.queryItems ?? []
+        let rawTime = query.first(where: { $0.name == "t" })?.value
+
+        if host == "youtu.be" {
+            let id = components.path.split(separator: "/").first.map(String.init) ?? ""
+            guard YouTubeStreamService.isValidVideoID(id) else { return nil }
+            return (id, parseStartTime(rawTime))
+        }
+
+        guard host == "youtube.com" else { return nil }
+
+        if components.path == "/watch" {
+            guard let id = query.first(where: { $0.name == "v" })?.value,
+                  YouTubeStreamService.isValidVideoID(id) else { return nil }
+            return (id, parseStartTime(rawTime))
+        }
+
+        if components.path.hasPrefix("/shorts/") {
+            let rest = components.path.dropFirst("/shorts/".count)
+            let id = rest.split(separator: "/").first.map(String.init) ?? ""
+            guard YouTubeStreamService.isValidVideoID(id) else { return nil }
+            return (id, parseStartTime(rawTime))
+        }
+
+        return nil
+    }
+
+    private static func parseStartTime(_ raw: String?) -> TimeInterval {
+        guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty else { return 0 }
+        if let seconds = Double(raw), seconds.isFinite {
+            return max(0, seconds)
+        }
+
+        var total: Double = 0
+        var number = ""
+        let lowered = raw.lowercased()
+        for character in lowered {
+            if let digit = character.wholeNumberValue {
+                number.append(String(digit))
+            } else if character == "h" || character == "m" || character == "s" {
+                guard let value = Double(number) else {
+                    number = ""
+                    continue
+                }
+                switch character {
+                case "h": total += value * 3600
+                case "m": total += value * 60
+                case "s": total += value
+                default: break
+                }
+                number = ""
+            } else if character != " " {
+                number = ""
+            }
+        }
+        if let value = Double(number) {
+            total += value
+        }
+        return max(0, total)
+    }
+
     // MARK: - Playback helpers
 
-    /// Sayfadaki tüm medyayı duraklatır. Arka plana geçerken, ses kesintisinde
-    /// veya kulaklık çıkarıldığında kullanılır; hiçbir zaman oynatmayı kendi
-    /// kendine yeniden başlatmaz.
-    private func pausePlayback() {
+    private func pauseWebMedia() {
         guard isViewLoaded, webView.url != nil else { return }
         let script = """
         document.querySelectorAll('video,audio').forEach(function(e){
-          try { e.pause(); } catch (_) {}
+          try { e.pause(); e.muted = true; } catch (_) {}
         });
         """
         webView.evaluateJavaScript(script, completionHandler: nil)
         if #available(iOS 15.0, *) {
             webView.pauseAllMediaPlayback(completionHandler: nil)
         }
+    }
+
+    /// Sayfadaki ve açık yerel oynatıcıdaki tüm medyayı duraklatır. Arka plana
+    /// geçerken, ses kesintisinde veya kulaklık çıkarıldığında kullanılır;
+    /// hiçbir zaman oynatmayı kendi kendine yeniden başlatmaz.
+    private func pausePlayback() {
+        guard isViewLoaded else { return }
+        activePlayer?.pauseForExternalEvent()
+        pauseWebMedia()
     }
 }
 
@@ -402,6 +601,12 @@ extension YouTubePlayerViewController {
         }
         let scheme = url.scheme?.lowercased() ?? ""
         if scheme == "http" || scheme == "https" {
+            let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
+            if isMainFrame, let info = Self.videoInfo(from: url) {
+                decisionHandler(.cancel)
+                presentNativePlayer(videoID: info.id, startTime: info.startTime)
+                return
+            }
             if navigationAction.targetFrame == nil {
                 webView.load(navigationAction.request)
                 decisionHandler(.cancel)
@@ -429,7 +634,8 @@ extension YouTubePlayerViewController {
         updateNavigationButtons()
         if let url = webView.url,
            let host = url.host?.lowercased(),
-           host == "youtube.com" || host.hasSuffix(".youtube.com") {
+           host == "youtube.com" || host.hasSuffix(".youtube.com"),
+           Self.videoInfo(from: url) == nil {
             UserDefaults.standard.set(url.absoluteString, forKey: lastPageKey)
         }
     }
@@ -458,6 +664,10 @@ extension YouTubePlayerViewController {
            let url = navigationAction.request.url,
            let scheme = url.scheme?.lowercased(),
            scheme == "http" || scheme == "https" {
+            if let info = Self.videoInfo(from: url) {
+                presentNativePlayer(videoID: info.id, startTime: info.startTime)
+                return nil
+            }
             webView.load(navigationAction.request)
         }
         return nil
@@ -471,5 +681,22 @@ extension YouTubePlayerViewController {
         errorHint.text = error.localizedDescription
         errorView.isHidden = false
         updateNavigationButtons()
+    }
+}
+
+// MARK: - Weak message proxy
+
+/// `WKUserContentController` mesaj işleyicisini güçlü tutar; bu vekil döngüyü önler.
+private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+
+    init(_ target: WKScriptMessageHandler) {
+        self.target = target
+        super.init()
+    }
+
+    func userContentController(_ userContentController: WKUserContentController,
+                               didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
     }
 }
