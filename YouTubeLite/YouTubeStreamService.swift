@@ -156,13 +156,14 @@ final class YouTubeStreamService {
     }
 
     func invalidate(videoID: String) {
-        let work = { [weak self] in
-            self?.cache.removeValue(forKey: videoID)
+        let remove: () -> Void = { [weak self] in
+            guard let self = self else { return }
+            self.cache.removeValue(forKey: videoID)
         }
         if Thread.isMainThread {
-            work()
+            remove()
         } else {
-            DispatchQueue.main.async(execute: work)
+            DispatchQueue.main.async { remove() }
         }
     }
 
